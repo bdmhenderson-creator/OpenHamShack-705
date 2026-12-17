@@ -210,21 +210,25 @@ def load(r, spec):
 
 def last_words(r, cmd):
     """Send @cmd, after which the port goes away, and print what came back
-    before it did."""
+    before it did; True if it was refused ("error: ...", the radio
+    transmitting for one: the program goes on as it was)."""
     r.s.timeout = 0.01                  # take each piece as it comes: on Windows
     r.s.write(cmd + b"\r")              # a read still waiting when the device goes
-    try:                                # loses what it had
-        r.until(PROMPT, timeout=3)      # "error: ...", then the prompt
+    said = b""                          # loses what it had
+    try:
+        said = r.until(PROMPT, timeout=3)   # "error: ...", then the prompt: refused
     except (serial.SerialException, TimeoutError, OSError):
         pass                            # gone
     try:
         r.s.close()
     except (serial.SerialException, OSError):
         pass
-    text = r.buf.decode(errors="replace").replace("\r", "")
-    for line in text.split("\n")[1:]:   # minus the echo
-        if line.strip() and line != PROMPT.decode():
-            print(line.strip())
+    text = (said + r.buf).decode(errors="replace").replace("\r", "")
+    lines = [line.strip() for line in text.split("\n")[1:]     # minus the echo
+             if line.strip() and line != PROMPT.decode()]
+    for line in lines:
+        print(line)
+    return any(line.startswith("error:") for line in lines)
 
 
 def gone(wait):
@@ -318,12 +322,14 @@ def run(a):
     if a.shot:
         shot(r, a.shot)
     if a.restart:
-        last_words(r, b"restart")       # "restarting: ...", then the link goes
+        if last_words(r, b"restart"):   # "restarting: ...", then the link goes
+            sys.exit(1)
         return
     if a.run or a.boot:
         # "starting ...", then the port goes away (or "error: ...")
         start = time.time()
-        last_words(r, b"run" if a.run else b"boot")
+        if last_words(r, b"run" if a.run else b"boot"):
+            sys.exit(1)
         if a.run or a.port:
             return
         gone(a.wait)
