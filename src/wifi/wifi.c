@@ -616,7 +616,11 @@ void wifi_leave_wait(uint32_t ms)
 
 /* ------------------------------------------------------------ WIFI.TXT */
 
-static uint8_t text[512] __attribute__((aligned(4)));
+/* The file as the radio writes it is 645 bytes with every value at its
+ * longest (SSID 32, both passwords 63, NAME 32). In 512, format() stopped
+ * at the end but said 645, and fat_write wrote what followed the buffer
+ * in RAM to the card; a file that long was then not read at all. */
+static uint8_t text[1024] __attribute__((aligned(4)));
 
 /* @line's value after "KEY=", or 0 */
 static const char *value_of(const char *line, const char *key)
@@ -722,6 +726,10 @@ void wifi_file_poll(void)
                cfg.console ? "ON" : "OFF", cfg.console_pass, cfg.name,
                cfg.power_save ? "ON" : "OFF");
     taskEXIT_CRITICAL();
+    if (n >= (int)sizeof text) {        /* cannot be, as above: never past the buffer */
+        LOGW("%s not saved: too long", WIFI_FILE);
+        return;
+    }
     if ((r = fat_write(ic705_dir, WIFI_FILE, text, n, FILE_DATE, 0)))
         LOGW("%s not saved: %s", WIFI_FILE, error_name(r));
 }
